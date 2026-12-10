@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  变体 / 變體：工地 site（amber / warm / standard / hatch / compact / calm）
+  主視覺：3D 吊運場景，圖面上的半徑、高度、淨距全部來自即時計算
+  頁面類型：控制台（深色命令欄 + 看板 + 作業列表）
+-->
+<html
+  lang="zh-HK"
+  data-ef-accent="amber"
+  data-ef-paper="warm"
+  data-ef-cut="standard"
+  data-ef-ground="hatch"
+  data-ef-density="compact"
+  data-ef-motion="calm"
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D 吊運計劃台 · Crane Lift Planner</title>
+    <script>
+      try {
+        var t = localStorage.getItem('theme');
+        document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    </script>
+    <meta name="theme-color" content="#161616" />
+    <script type="module" crossorigin src="/assets/index-rk7shFR4.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DNknvxQH.css">
+  </head>
+  <body class="ef ef-contours">
+    <div id="root"></div>
+  </body>
+</html>
