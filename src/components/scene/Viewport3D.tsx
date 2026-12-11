@@ -47,6 +47,7 @@ const SceneController: React.FC<{
   viewMode: CameraViewMode;
   resetSeed: number;
   isDraggingLoad: boolean;
+  isDraggingBoomTip: boolean;
   draggingObstacleId: string | null;
   onEndDrag: () => void;
   onUpdateInputs: (patch: Partial<SimulationInputs>) => void;
@@ -59,6 +60,7 @@ const SceneController: React.FC<{
   viewMode,
   resetSeed,
   isDraggingLoad,
+  isDraggingBoomTip,
   draggingObstacleId,
   onEndDrag,
   onUpdateInputs,
@@ -120,7 +122,7 @@ const SceneController: React.FC<{
   }, [viewMode, sim.crane.id, resetSeed, camera]);
 
   useEffect(() => {
-    if (!isDraggingLoad && !draggingObstacleId) return;
+    if (!isDraggingLoad && !isDraggingBoomTip && !draggingObstacleId) return;
 
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
@@ -133,6 +135,28 @@ const SceneController: React.FC<{
       ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
+
+      if (isDraggingBoomTip && !sim.crane.isLattice) {
+        const currentSlewRad = inputs.slewAngle * DEG2RAD;
+        const planeNormal = new THREE.Vector3(
+          -Math.sin(currentSlewRad),
+          0,
+          Math.cos(currentSlewRad)
+        );
+        const boomPlane = new THREE.Plane(planeNormal, 0);
+        if (raycaster.ray.intersectPlane(boomPlane, hitPoint)) {
+          const radialDist =
+            hitPoint.x * Math.cos(currentSlewRad) + hitPoint.z * Math.sin(currentSlewRad);
+          const dx = radialDist - sim.crane.pivotOffsetX;
+          const dy = hitPoint.y - sim.crane.pivotHeightY;
+          const rawLen = Math.hypot(dx, dy);
+          const minB = Math.min(...sim.crane.mainBooms);
+          const maxB = Math.max(...sim.crane.mainBooms);
+          const nextLen = Math.round(Math.max(minB, Math.min(maxB, rawLen)) * 10) / 10;
+          onUpdateInputs({ mainBoomLength: nextLen });
+        }
+        return;
+      }
 
       if (draggingObstacleId) {
         const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -206,12 +230,14 @@ const SceneController: React.FC<{
     };
   }, [
     isDraggingLoad,
+    isDraggingBoomTip,
     draggingObstacleId,
     camera,
     gl,
     viewMode,
     inputs.slewAngle,
     inputs.loadHeight,
+    sim.crane,
     sim.minRadius,
     sim.maxRadius,
     sim.sheaveHeight,
@@ -226,7 +252,7 @@ const SceneController: React.FC<{
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!isDraggingLoad && !draggingObstacleId}
+      enabled={!isDraggingLoad && !isDraggingBoomTip && !draggingObstacleId}
       enableRotate={viewMode === '3d'}
       enableDamping
       dampingFactor={0.08}
@@ -264,6 +290,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [showTelemetry, setShowTelemetry] = useState(true);
   const [resetSeed, setResetSeed] = useState(0);
   const [isDraggingLoad, setIsDraggingLoad] = useState(false);
+  const [isDraggingBoomTip, setIsDraggingBoomTip] = useState(false);
   const [draggingObstacleId, setDraggingObstacleId] = useState<string | null>(null);
   const dragModeRef = useRef<'horizontal' | 'vertical'>('horizontal');
 
@@ -272,6 +299,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     dragModeRef.current = e.nativeEvent?.shiftKey ? 'vertical' : 'horizontal';
     document.body.style.cursor = 'grabbing';
     setIsDraggingLoad(true);
+  }, []);
+
+  const handleBoomTipPointerDown = useCallback((e: any) => {
+    e.stopPropagation();
+    document.body.style.cursor = 'grabbing';
+    setIsDraggingBoomTip(true);
   }, []);
 
   const handleObstaclePointerDown = useCallback(
@@ -286,6 +319,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const handleEndDrag = useCallback(() => {
     setIsDraggingLoad(false);
+    setIsDraggingBoomTip(false);
     setDraggingObstacleId(null);
   }, []);
 
@@ -404,7 +438,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             最短淨距與吊運軌跡
           </span>
         </div>
-        <span>拖曳貨物調整半徑與迴轉角 │ 按住 Shift 拖曳貨物調整高度 │ 拖曳障礙物調整座標</span>
+        <span>
+          拖曳貨物調整半徑與迴轉角 │ 按住 Shift 拖曳貨物調整高度
+          {!sim.crane.isLattice ? ' │ 拖曳伸縮臂頭調整臂長' : ' │ 拖曳障礙物調整座標'}
+        </span>
       </div>
 
       {/* Three.js WebGL Stage */}
@@ -451,7 +488,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               showLabels={showLabels}
               hideHtmlLabels={hideHtmlLabels}
               isDraggingLoad={isDraggingLoad}
+              isDraggingBoomTip={isDraggingBoomTip}
               onLoadPointerDown={handleLoadPointerDown}
+              onBoomTipPointerDown={handleBoomTipPointerDown}
             />
 
             <SiteEnvironment3D
@@ -485,6 +524,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               viewMode={viewMode}
               resetSeed={resetSeed}
               isDraggingLoad={isDraggingLoad}
+              isDraggingBoomTip={isDraggingBoomTip}
               draggingObstacleId={draggingObstacleId}
               onEndDrag={handleEndDrag}
               onUpdateInputs={onUpdateInputs}
@@ -494,6 +534,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             />
           </ScenePaletteProvider>
         </Canvas>
+
+        {/* Bottom-Left 3D Telescopic Boom Control HUD (Telescopic cranes only) */}
+        {!sim.crane.isLattice && (() => {
+          const minB = Math.min(...sim.crane.mainBooms);
+          const maxB = Math.max(...sim.crane.mainBooms);
+          const isExact = sim.crane.mainBooms.some((b) => Math.abs(b - inputs.mainBoomLength) < 0.05);
+          const nextTabBoom =
+            sim.crane.mainBooms.find((b) => b >= inputs.mainBoomLength) ?? maxB;
+          return (
+            <div className="tele-hud" aria-label="3D 伸縮臂長控制">
+              <div className="tele-hud-head">
+                <span className="tele-hud-title">// 伸縮臂長 TELESCOPIC BOOM</span>
+                <span className="tele-hud-val">
+                  <strong>{inputs.mainBoomLength.toFixed(1)} m</strong>
+                  {!isExact && <em>（依 {nextTabBoom}m 表保守計）</em>}
+                </span>
+              </div>
+              <input
+                type="range"
+                className="ef-range tele-hud-range"
+                min={minB}
+                max={maxB}
+                step={0.1}
+                value={inputs.mainBoomLength}
+                onChange={(e) =>
+                  onUpdateInputs({ mainBoomLength: parseFloat(e.target.value) })
+                }
+              />
+              <div className="tele-hud-presets">
+                {sim.crane.mainBooms.map((b) => {
+                  const active = Math.abs(b - inputs.mainBoomLength) < 0.05;
+                  return (
+                    <button
+                      key={b}
+                      type="button"
+                      className={`tele-pill ${active ? 'active' : ''}`}
+                      onClick={() => onUpdateInputs({ mainBoomLength: b })}
+                    >
+                      {b}m
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Top-Right Telemetry Plate */}
         {showTelemetry && (

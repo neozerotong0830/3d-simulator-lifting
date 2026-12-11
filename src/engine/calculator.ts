@@ -54,7 +54,7 @@ export function solveBoomGeometry(
   const rawMinR = Math.min(rAtMinAngle, rAtMaxAngle);
   const rawMaxR = Math.max(rAtMinAngle, rAtMaxAngle, rAtPeak);
 
-  const minRadius = Math.max(2.5, Math.ceil(rawMinR * 2) / 2);
+  const minRadius = Math.max(1.8, Math.ceil(rawMinR * 2) / 2);
   const maxRadius = Math.max(minRadius, Math.floor(rawMaxR * 2) / 2);
 
   const r = targetRadius !== undefined ? clamp(targetRadius, minRadius, maxRadius) : minRadius;
@@ -107,6 +107,10 @@ function interpolateTable(table: Record<string, number>, radius: number): number
     .sort((a, b) => a.r - b.r);
 
   if (entries.length === 0) return null;
+
+  if (radius < entries[0].r - 1.5) {
+    return 0;
+  }
 
   if (radius <= entries[0].r) {
     return entries[0].cap;
@@ -208,7 +212,8 @@ export function evaluateSwl(
   }
 
   if (jib.length === 0 && crane.exactCharts) {
-    const cwGroup = crane.exactCharts[String(cw.weight)];
+    const cwKey = cw.chartKey ?? String(cw.weight);
+    const cwGroup = crane.exactCharts[cwKey];
     if (cwGroup) {
       const exactCwTable = cwGroup[String(mainBoomLength)];
       if (exactCwTable) {
@@ -226,6 +231,14 @@ export function evaluateSwl(
       if (lower && upper) {
         const vLow = interpolateTable(lower.table, radius);
         const vUp = interpolateTable(upper.table, radius);
+        if (!crane.isLattice) {
+          // Telescopic cranes (EN 13000 / KATO manual): intermediate boom length uses next-longer boom chart (conservative)
+          if (vUp !== null && vUp > 0) {
+            const val = vLow !== null && vLow > 0 ? Math.min(vLow, vUp) : vUp;
+            return Math.round(Math.min(crane.maxCap, Math.max(0, val)) * 10) / 10;
+          }
+          return 0;
+        }
         if (vLow !== null && vUp !== null && vLow > 0 && vUp > 0) {
           const t =
             Math.abs(upper.boom - lower.boom) < 1e-6
@@ -442,9 +455,13 @@ export function runSimulation(
   obstacles: SiteObstacle[] = [],
   groundWindInputs: GroundWindInputs = DEFAULT_GROUND_WIND
 ): SimulationResult {
-  const validMainBoom = crane.mainBooms.includes(inputs.mainBoomLength)
-    ? inputs.mainBoomLength
-    : crane.mainBooms[0];
+  const minBoom = Math.min(...crane.mainBooms);
+  const maxBoom = Math.max(...crane.mainBooms);
+  const validMainBoom = !crane.isLattice
+    ? Math.round(clamp(inputs.mainBoomLength, minBoom, maxBoom) * 10) / 10
+    : crane.mainBooms.includes(inputs.mainBoomLength)
+      ? inputs.mainBoomLength
+      : crane.mainBooms[0];
 
   const cw: CounterweightConfig =
     crane.counterweights[clamp(inputs.cwIndex, 0, crane.counterweights.length - 1)] ??
@@ -842,13 +859,16 @@ export function auditLiftSequence(
 
   for (let i = 0; i <= steps; i++) {
     const progress = i / steps;
-    const pose = interpolateLiftSequence(waypoints, progress);
+    const pose = interpolateLiftSequence(waypoints, progress, baseInputs.mainBoomLength);
     const stepInputs: SimulationInputs = {
       ...baseInputs,
       workingRadius: pose.radius,
       slewAngle: pose.slewAngle,
       loadElevation: pose.elevation,
       loadYaw: pose.loadYaw,
+      ...(!crane.isLattice && pose.boomLength !== undefined
+        ? { mainBoomLength: pose.boomLength }
+        : {}),
     };
     const res = runSimulation(crane, stepInputs, obstacles, groundWindInputs);
 

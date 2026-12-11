@@ -108,13 +108,17 @@ export const App: React.FC = () => {
         const crane = db[next.craneId] ?? Object.values(db)[0];
         if (!crane) return next;
 
-        let boom = crane.mainBooms.includes(next.mainBoomLength)
-          ? next.mainBoomLength
-          : crane.mainBooms[0];
+        const minB = Math.min(...crane.mainBooms);
+        const maxB = Math.max(...crane.mainBooms);
+        let boom = !crane.isLattice
+          ? Math.round(Math.max(minB, Math.min(maxB, next.mainBoomLength)) * 10) / 10
+          : crane.mainBooms.includes(next.mainBoomLength)
+            ? next.mainBoomLength
+            : crane.mainBooms[0];
         let jib = crane.jibs[next.jibIndex] ?? crane.jibs[0];
         if (patch.cwIndex !== undefined && jib.length === 0) {
           const cw = crane.counterweights[next.cwIndex] ?? crane.counterweights[0];
-          const cwChart = cw ? crane.exactCharts?.[String(cw.weight)] : undefined;
+          const cwChart = cw ? crane.exactCharts?.[cw.chartKey ?? String(cw.weight)] : undefined;
           if (cwChart && !cwChart[String(boom)]) {
             const validBooms = crane.mainBooms.filter((b) => Boolean(cwChart[String(b)]));
             if (validBooms.length > 0) {
@@ -166,6 +170,28 @@ export const App: React.FC = () => {
           Math.round(((bounds.minRadius + bounds.maxRadius) * 0.42) * 2) / 2
         )
       );
+
+      if (!nextCrane.isLattice) {
+        const sortedB = [...nextCrane.mainBooms].sort((a, b) => a - b);
+        const minB = sortedB[0];
+        const maxB = sortedB[sortedB.length - 1];
+        const pickB = sortedB[1] ?? minB;
+        const viaB = midBoom;
+        const setB = Math.round((viaB + (maxB - viaB) * 0.6) * 10) / 10;
+        setWaypoints((prev) =>
+          prev.map((w) => ({
+            ...w,
+            boomLength:
+              w.boomLength !== undefined && w.boomLength >= minB && w.boomLength <= maxB
+                ? w.boomLength
+                : w.id === 'pick'
+                  ? pickB
+                  : w.id === 'via'
+                    ? viaB
+                    : setB,
+          }))
+        );
+      }
 
       setInputs((prev) => ({
         ...prev,
@@ -252,18 +278,30 @@ export const App: React.FC = () => {
   }, []);
 
   const handleApplySitePreset = useCallback(
-    (newObs: SiteObstacle[], newWps: LiftWaypoint[]) => {
+    (
+      newObs: SiteObstacle[],
+      newWps: LiftWaypoint[],
+      inputsPatch?: Partial<SimulationInputs>,
+      groundWindPatch?: Partial<GroundWindInputs>
+    ) => {
       setObstacles(newObs);
       setSelectedObstacleId(newObs[0]?.id ?? null);
       setWaypoints(newWps);
-      const via = newWps.find((w) => w.id === 'via') ?? newWps[0];
-      if (via) {
-        handleUpdateInputs({
-          workingRadius: via.radius,
-          slewAngle: via.slewAngle,
-          loadElevation: via.elevation,
-          loadYaw: via.loadYaw,
-        });
+      if (groundWindPatch) {
+        setGroundWind((prev) => ({ ...prev, ...groundWindPatch }));
+      }
+      if (inputsPatch) {
+        handleUpdateInputs(inputsPatch);
+      } else {
+        const via = newWps.find((w) => w.id === 'via') ?? newWps[0];
+        if (via) {
+          handleUpdateInputs({
+            workingRadius: via.radius,
+            slewAngle: via.slewAngle,
+            loadElevation: via.elevation,
+            loadYaw: via.loadYaw,
+          });
+        }
       }
       toast('已套用工地場景範本。');
     },
@@ -281,13 +319,25 @@ export const App: React.FC = () => {
                 slewAngle: inputs.slewAngle,
                 elevation: inputs.loadElevation,
                 loadYaw: inputs.loadYaw,
+                ...(!activeCrane.isLattice ? { boomLength: inputs.mainBoomLength } : {}),
               }
             : w
         )
       );
-      toast('已將當前位置寫入路徑節點。');
+      toast(
+        !activeCrane.isLattice
+          ? `已將當前位置與伸縮臂長 (${inputs.mainBoomLength.toFixed(1)}m) 寫入路徑節點。`
+          : '已將當前位置寫入路徑節點。'
+      );
     },
-    [sim.clampedRadius, inputs.slewAngle, inputs.loadElevation, inputs.loadYaw]
+    [
+      sim.clampedRadius,
+      inputs.slewAngle,
+      inputs.loadElevation,
+      inputs.loadYaw,
+      inputs.mainBoomLength,
+      activeCrane.isLattice,
+    ]
   );
 
   const handleUpdateGroundWind = useCallback((patch: Partial<GroundWindInputs>) => {
@@ -518,6 +568,7 @@ export const App: React.FC = () => {
             waypoints={waypoints}
             pathAudit={pathAudit}
             inputs={inputs}
+            isTelescopic={!activeCrane.isLattice}
             onScrubPose={handleUpdateInputs}
             onCaptureCurrentToWaypoint={handleCaptureWaypoint}
           />

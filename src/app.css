@@ -793,3 +793,88 @@ dialog.modal .sheet > header .ef-actions {
   font-stretch: var(--ef-wide);
   font-variant-numeric: tabular-nums;
 }
+
+
+/* Compact 3D Telescopic Boom HUD (bottom-left of WebGL stage) */
+.tele-hud {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 12;
+  width: 316px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--ef-panel) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--ef-line);
+  border-top: 2px solid var(--ef-accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tele-hud-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tele-hud-title {
+  font-family: var(--ef-font-latin);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ef-ink-3);
+  white-space: nowrap;
+}
+
+.tele-hud-val {
+  font-family: var(--ef-font-latin);
+  font-size: 13px;
+  color: var(--ef-ink);
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.tele-hud-val em {
+  font-style: normal;
+  font-family: var(--ef-font-cjk);
+  font-size: 10px;
+  color: var(--ef-ink-3);
+}
+
+.tele-hud-range {
+  width: 100%;
+  margin: 0;
+}
+
+.tele-hud-presets {
+  display: flex;
+  gap: 4px;
+}
+
+.tele-pill {
+  flex: 1;
+  padding: 3px 0;
+  font-family: var(--ef-font-latin);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ef-bg);
+  color: var(--ef-ink-2);
+  border: 1px solid var(--ef-line);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.tele-pill:hover {
+  border-color: var(--ef-ink);
+  color: var(--ef-ink);
+}
+
+.tele-pill.active {
+  background: var(--ef-ink);
+  color: var(--ef-panel);
+  border-color: var(--ef-ink);
+}

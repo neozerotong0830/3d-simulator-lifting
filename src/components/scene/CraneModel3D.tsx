@@ -13,35 +13,62 @@ interface CraneModel3DProps {
   showLabels: boolean;
   hideHtmlLabels?: boolean;
   isDraggingLoad: boolean;
+  isDraggingBoomTip?: boolean;
   onLoadPointerDown: (e: any) => void;
+  onBoomTipPointerDown?: (e: any) => void;
 }
 
 const DEG2RAD = Math.PI / 180;
 
 const TelescopicBoom3D: React.FC<{
   length: number;
+  minLength: number;
+  maxLength: number;
   baseWidth: number;
   bodyColor: string;
   collarColor: string;
+  accentColor: string;
   showEnvelope: boolean;
-}> = ({ length, baseWidth, bodyColor, collarColor, showEnvelope }) => {
-  const sections = 4;
-  const secLen = length / sections;
+  isDraggingBoomTip?: boolean;
+  hideHtmlLabels?: boolean;
+  onBoomTipPointerDown?: (e: any) => void;
+}> = ({
+  length,
+  minLength,
+  maxLength,
+  baseWidth,
+  bodyColor,
+  collarColor,
+  accentColor,
+  showEnvelope,
+  isDraggingBoomTip = false,
+  hideHtmlLabels = false,
+  onBoomTipPointerDown,
+}) => {
+  const [hoveredTip, setHoveredTip] = useState(false);
+  const stages = 4;
+  // Base boom stays fixed around minLength; inner 3 stages physically telescope out as length increases
+  const baseLen = Math.max(4, minLength * 0.96);
+  const extSpan = Math.max(0.01, maxLength - minLength);
+  const extRatio = Math.max(0, Math.min(1, (length - minLength) / extSpan));
+  const stageStroke = (length - baseLen) / (stages - 1);
 
   return (
     <group>
-      {Array.from({ length: sections }).map((_, idx) => {
+      {Array.from({ length: stages }).map((_, idx) => {
         const scale = 1 - idx * 0.14;
         const w = baseWidth * scale;
-        const startX = idx * secLen * 0.96;
-        const actualLen = idx === 0 ? secLen * 1.08 : secLen * 1.05;
+        const segLen = idx === 0 ? baseLen : Math.max(1.2, baseLen * 0.92);
+        const endX = idx === 0 ? baseLen : baseLen + idx * stageStroke;
+        const centerX = endX - segLen / 2;
+        if (idx > 0 && extRatio < 0.015) return null;
         return (
-          <group key={idx} position={[startX + actualLen / 2, 0, 0]}>
+          <group key={idx} position={[centerX, 0, 0]}>
             <mesh castShadow>
-              <boxGeometry args={[actualLen, w, w * 0.88]} />
+              <boxGeometry args={[segLen, w, w * 0.88]} />
               <meshStandardMaterial color={bodyColor} metalness={0.28} roughness={0.55} />
             </mesh>
-            <mesh position={[actualLen / 2 - 0.12, 0, 0]}>
+            <mesh position={[segLen / 2 - 0.12, 0, 0]}>
               <boxGeometry args={[0.26, w * 1.05, w * 0.93]} />
               <meshStandardMaterial color={collarColor} metalness={0.35} roughness={0.5} />
             </mesh>
@@ -49,10 +76,46 @@ const TelescopicBoom3D: React.FC<{
         );
       })}
 
-      <mesh position={[length, -baseWidth * 0.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[baseWidth * 0.34, baseWidth * 0.34, baseWidth * 0.42, 16]} />
-        <meshStandardMaterial color={collarColor} metalness={0.4} roughness={0.45} />
-      </mesh>
+      {/* Boom Head Sheave + Interactive Telescopic Drag Handle */}
+      <group
+        position={[length, 0, 0]}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          setHoveredTip(true);
+          document.body.style.cursor = 'grab';
+        }}
+        onPointerOut={() => {
+          setHoveredTip(false);
+          if (!isDraggingBoomTip) document.body.style.cursor = 'auto';
+        }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onBoomTipPointerDown?.(e);
+        }}
+      >
+        <mesh position={[0, -baseWidth * 0.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[baseWidth * 0.34, baseWidth * 0.34, baseWidth * 0.42, 16]} />
+          <meshStandardMaterial
+            color={hoveredTip || isDraggingBoomTip ? accentColor : collarColor}
+            metalness={0.4}
+            roughness={0.45}
+          />
+        </mesh>
+        {/* Subtle telescopic drag ring on boom tip */}
+        <mesh rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[baseWidth * 0.56, 0.065, 10, 24]} />
+          <meshBasicMaterial
+            color={accentColor}
+            transparent
+            opacity={hoveredTip || isDraggingBoomTip ? 0.95 : 0.45}
+          />
+        </mesh>
+        {!hideHtmlLabels && (hoveredTip || isDraggingBoomTip) && (
+          <Html position={[0.9, 0.9, 0]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
+            <span className="t3 alert">伸縮臂 {length.toFixed(1)}m · 拖曳調整</span>
+          </Html>
+        )}
+      </group>
 
       {showEnvelope && (
         <mesh position={[length / 2, 0, 0]}>
@@ -72,7 +135,9 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
   showLabels,
   hideHtmlLabels = false,
   isDraggingLoad,
+  isDraggingBoomTip = false,
   onLoadPointerDown,
+  onBoomTipPointerDown,
 }) => {
   const pal = useScenePalette();
   const [hoveredLoad, setHoveredLoad] = useState(false);
@@ -82,17 +147,18 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
   const jibRelativeRad = -sim.jibOffsetDeg * DEG2RAD;
   const loadYawRad = inputs.loadYaw * DEG2RAD;
 
+  const isCrawler = crane.isCrawler ?? crane.isLattice;
   const scaleFactor = crane.maxCap >= 200 ? 1.25 : crane.maxCap >= 100 ? 1.05 : 0.88;
-  const trackLen = crane.isLattice ? Math.max(6.4, crane.tailSwing * 1.45) : 0;
-  const trackGauge = crane.isLattice ? Math.max(4.4, crane.boomWidth * 2.8) : 0;
-  const carrierLen = !crane.isLattice
+  const trackLen = isCrawler ? Math.max(5.5, crane.tailSwing * 1.45) : 0;
+  const trackGauge = isCrawler ? Math.max(3.6, crane.boomWidth * 2.8) : 0;
+  const carrierLen = !isCrawler
     ? crane.maxCap >= 200
       ? 13.5
       : crane.maxCap >= 100
         ? 11.4
         : 9.6
     : 0;
-  const outriggerSpan = !crane.isLattice
+  const outriggerSpan = !isCrawler
     ? crane.maxCap >= 200
       ? 8.4
       : crane.maxCap >= 100
@@ -163,8 +229,8 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
       const beamCenter: Vec3 = [r, beamY, 0];
       lines.push([hookPt, beamCenter]);
       for (const [lx, lz] of lugOffsets) {
-        const bPt = rotPt(lx, beamY, inputs.slingLegs === 4 ? lz : 0);
-        const lPt = rotPt(lx, topY, inputs.slingLegs === 4 ? lz : 0);
+        const bPt = rotPt(lx, beamY, lz);
+        const lPt = rotPt(lx, topY, lz);
         lines.push([bPt, lPt]);
       }
     }
@@ -188,7 +254,7 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
   return (
     <group>
       {/* ==================== 1. UNDERCARRIAGE / CHASSIS ==================== */}
-      {crane.isLattice ? (
+      {isCrawler ? (
         <group>
           {[-trackGauge / 2, trackGauge / 2].map((zPos, i) => (
             <group key={i} position={[0, 0.58 * scaleFactor, zPos]}>
@@ -398,10 +464,16 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
           ) : (
             <TelescopicBoom3D
               length={inputs.mainBoomLength}
+              minLength={Math.min(...crane.mainBooms)}
+              maxLength={Math.max(...crane.mainBooms)}
               baseWidth={crane.boomWidth}
               bodyColor={bodyTone}
               collarColor={pal.ink}
+              accentColor={pal.accent}
               showEnvelope={showEnvelope}
+              isDraggingBoomTip={isDraggingBoomTip}
+              hideHtmlLabels={hideHtmlLabels}
+              onBoomTipPointerDown={onBoomTipPointerDown}
             />
           )}
 
@@ -506,18 +578,81 @@ export const CraneModel3D: React.FC<CraneModel3DProps> = ({
             {inputs.slingLegs === 4 && inputs.beamType === 'spreader' ? (
               <group>
                 {[-sim.lateralSpan / 2, sim.lateralSpan / 2].map((zOff, i) => (
-                  <mesh key={`lon-${i}`} position={[0, 0, zOff]}>
+                  <mesh key={`lon-${i}`} position={[0, 0, zOff]} castShadow>
                     <boxGeometry args={[sim.radialSpan + 0.25, 0.22, 0.22]} />
                     <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
                   </mesh>
                 ))}
                 {[-sim.radialSpan / 2, sim.radialSpan / 2].map((xOff, i) => (
-                  <mesh key={`lat-${i}`} position={[xOff, 0, 0]}>
+                  <mesh key={`lat-${i}`} position={[xOff, 0, 0]} castShadow>
                     <boxGeometry args={[0.22, 0.22, sim.lateralSpan + 0.25]} />
                     <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
                   </mesh>
                 ))}
               </group>
+            ) : inputs.slingLegs === 4 && inputs.beamType === 'lifting_beam' ? (
+              /* H-Frame Center Lifting Beam: heavy center spine + 2 transverse end cross-arms */
+              <group>
+                {/* Center main spine beam */}
+                <mesh castShadow>
+                  <boxGeometry args={[sim.radialSpan + 0.3, 0.36, 0.26]} />
+                  <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
+                </mesh>
+                {/* Center top lifting padeye */}
+                <mesh position={[0, 0.24, 0]}>
+                  <boxGeometry args={[0.26, 0.16, 0.12]} />
+                  <meshStandardMaterial color={pal.accent} metalness={0.3} roughness={0.45} />
+                </mesh>
+                {/* Two transverse cross-arms at x = ±radialSpan/2 */}
+                {[-sim.radialSpan / 2, sim.radialSpan / 2].map((xOff, i) => (
+                  <mesh key={`h-arm-${i}`} position={[xOff, -0.04, 0]} castShadow>
+                    <boxGeometry args={[0.24, 0.28, sim.lateralSpan + 0.28]} />
+                    <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
+                  </mesh>
+                ))}
+                {/* 4 Corner shackle lugs connecting to vertical drop slings */}
+                {[-sim.radialSpan / 2, sim.radialSpan / 2].flatMap((xOff) =>
+                  [-sim.lateralSpan / 2, sim.lateralSpan / 2].map((zOff) => (
+                    <mesh key={`lug-${xOff}-${zOff}`} position={[xOff, -0.2, zOff]}>
+                      <boxGeometry args={[0.14, 0.14, 0.14]} />
+                      <meshStandardMaterial color={pal.accent} metalness={0.3} roughness={0.45} />
+                    </mesh>
+                  ))
+                )}
+              </group>
+            ) : inputs.slingLegs === 3 ? (
+              /* 3-Point Triangular / T-Frame Beam */
+              (() => {
+                const rad = Math.max(sim.radialSpan / 2, sim.lateralSpan / 2);
+                const rearX = -rad * 0.5;
+                const halfRearZ = rad * 0.866;
+                return (
+                  <group>
+                    {/* Main spine from rearX to +rad */}
+                    <mesh position={[(rad + rearX) / 2, 0, 0]} castShadow>
+                      <boxGeometry
+                        args={[
+                          rad - rearX + 0.25,
+                          inputs.beamType === 'lifting_beam' ? 0.34 : 0.22,
+                          0.24,
+                        ]}
+                      />
+                      <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
+                    </mesh>
+                    {/* Rear transverse cross-arm */}
+                    <mesh position={[rearX, -0.02, 0]} castShadow>
+                      <boxGeometry
+                        args={[
+                          0.22,
+                          inputs.beamType === 'lifting_beam' ? 0.28 : 0.22,
+                          halfRearZ * 2 + 0.25,
+                        ]}
+                      />
+                      <meshStandardMaterial color={pal.ink} metalness={0.35} roughness={0.5} />
+                    </mesh>
+                  </group>
+                );
+              })()
             ) : (
               <mesh castShadow>
                 <boxGeometry

@@ -379,9 +379,10 @@ export function evaluateGroundAndWind(
   inputs: SimulationInputs,
   gw: GroundWindInputs
 ): GroundWindResult {
+  const isCrawler = crane.isCrawler ?? crane.isLattice;
   // 1. Realistic Crane Operating Self-Weight Breakdown (tonnes)
-  const baseMachineWeight = crane.isLattice
-    ? Math.round(crane.maxCap * 0.56 + 18)
+  const baseMachineWeight = isCrawler
+    ? Math.round(crane.maxCap * 0.56 + 10)
     : Math.round(crane.maxCap * 0.42 + 13);
   const boomMass = Math.round((mainBoomLength * (crane.isLattice ? 0.22 : 0.28) + jib.length * 0.11) * 10) / 10;
   const craneSelfWeightTonnes = Math.round((baseMachineWeight + cw.weight + boomMass) * 10) / 10;
@@ -430,14 +431,14 @@ export function evaluateGroundAndWind(
   let spanZ: number;
   let matAreaM2: number;
 
-  if (!crane.isLattice) {
+  if (!isCrawler) {
     const carrierLen = crane.maxCap >= 200 ? 13.5 : crane.maxCap >= 100 ? 11.4 : 9.6;
     spanX = carrierLen * 0.62; // matches outrigger jack X positions (-0.34 to +0.28)
     spanZ = crane.maxCap >= 200 ? 8.4 : crane.maxCap >= 100 ? 7.2 : 6.3;
     matAreaM2 = Math.max(0.25, Math.round(gw.matLength * gw.matWidth * 100) / 100);
   } else {
-    const trackLen = Math.max(6.4, crane.tailSwing * 1.45);
-    const trackGauge = Math.max(4.4, crane.boomWidth * 2.8);
+    const trackLen = Math.max(5.5, crane.tailSwing * 1.45);
+    const trackGauge = Math.max(3.6, crane.boomWidth * 2.8);
     spanX = trackLen * 0.78;
     spanZ = trackGauge;
     // Effective bearing area per half-track quadrant
@@ -445,7 +446,7 @@ export function evaluateGroundAndWind(
     matAreaM2 = Math.round(((trackLen * 0.85 * shoeW) / 2) * 100) / 100;
   }
 
-  const cornerDefs: { id: 'FL' | 'FR' | 'RL' | 'RR'; label: string; sx: number; sz: number; xPos: number }[] = !crane.isLattice
+  const cornerDefs: { id: 'FL' | 'FR' | 'RL' | 'RR'; label: string; sx: number; sz: number; xPos: number }[] = !isCrawler
     ? (() => {
         const carrierLen = crane.maxCap >= 200 ? 13.5 : crane.maxCap >= 100 ? 11.4 : 9.6;
         return [
@@ -478,8 +479,8 @@ export function evaluateGroundAndWind(
   const outriggers: OutriggerCornerLoad[] = cornerDefs.map((c, idx) => {
     const reactionTonnes = Math.round(rawReactions[idx] * normScale * 10) / 10;
     const reactionKn = Math.round(reactionTonnes * 9.81 * 10) / 10;
-    // Crawler toe peaking factor 1.25 for trapezoidal distribution
-    const peakFactor = crane.isLattice ? 1.22 : 1.0;
+    // Crawler toe peaking factor 1.22 for trapezoidal distribution
+    const peakFactor = isCrawler ? 1.22 : 1.0;
     const pressureKpa = Math.round(((reactionKn * peakFactor) / matAreaM2) * 10) / 10;
     const utilizationPct = Math.round((pressureKpa / allowKpa) * 1000) / 10;
     return {
@@ -527,8 +528,9 @@ export function evaluateGroundAndWind(
  */
 export function interpolateLiftSequence(
   waypoints: LiftWaypoint[],
-  progress: number
-): { radius: number; slewAngle: number; elevation: number; loadYaw: number } {
+  progress: number,
+  fallbackBoomLength?: number
+): { radius: number; slewAngle: number; elevation: number; loadYaw: number; boomLength?: number } {
   const pick = waypoints.find((w) => w.id === 'pick') ?? waypoints[0];
   const via = waypoints.find((w) => w.id === 'via') ?? waypoints[1] ?? pick;
   const set = waypoints.find((w) => w.id === 'set') ?? waypoints[2] ?? via;
@@ -536,6 +538,15 @@ export function interpolateLiftSequence(
   const p = clamp(progress, 0, 1);
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
   const smooth = (t: number) => t * t * (3 - 2 * t);
+
+  const hasBoomTrack =
+    pick.boomLength !== undefined ||
+    via.boomLength !== undefined ||
+    set.boomLength !== undefined;
+  const baseB = fallbackBoomLength ?? pick.boomLength ?? via.boomLength ?? set.boomLength ?? 0;
+  const pickB = pick.boomLength ?? baseB;
+  const viaB = via.boomLength ?? baseB;
+  const setB = set.boomLength ?? baseB;
 
   const safeCruiseH = Math.max(via.elevation, pick.elevation + 2, set.elevation + 2);
 
@@ -547,11 +558,14 @@ export function interpolateLiftSequence(
       slewAngle: Math.round(lerp(pick.slewAngle, pick.slewAngle, t) * 10) / 10,
       elevation: Math.round(lerp(pick.elevation, safeCruiseH, t) * 10) / 10,
       loadYaw: Math.round(lerp(pick.loadYaw, via.loadYaw, t * 0.3)),
+      boomLength: hasBoomTrack
+        ? Math.round(lerp(pickB, pickB * 0.85 + viaB * 0.15, t) * 10) / 10
+        : undefined,
     };
   }
 
   if (p <= 0.78) {
-    // Stage 2: Slew & Luff across Via waypoint to Set overhead position
+    // Stage 2: Slew, Luff & Telescope across Via waypoint to Set overhead position
     const u = (p - 0.25) / 0.53;
     if (u <= 0.5) {
       const t = smooth(u / 0.5);
@@ -560,6 +574,9 @@ export function interpolateLiftSequence(
         slewAngle: Math.round(lerp(pick.slewAngle, via.slewAngle, t) * 10) / 10,
         elevation: Math.round(lerp(safeCruiseH, via.elevation, t) * 10) / 10,
         loadYaw: Math.round(lerp(pick.loadYaw, via.loadYaw, 0.3 + 0.7 * t)),
+        boomLength: hasBoomTrack
+          ? Math.round(lerp(pickB * 0.85 + viaB * 0.15, viaB, t) * 10) / 10
+          : undefined,
       };
     } else {
       const t = smooth((u - 0.5) / 0.5);
@@ -569,6 +586,7 @@ export function interpolateLiftSequence(
         slewAngle: Math.round(lerp(via.slewAngle, set.slewAngle, t) * 10) / 10,
         elevation: Math.round(lerp(via.elevation, preSetH, t) * 10) / 10,
         loadYaw: Math.round(lerp(via.loadYaw, set.loadYaw, t)),
+        boomLength: hasBoomTrack ? Math.round(lerp(viaB, setB, t) * 10) / 10 : undefined,
       };
     }
   }
@@ -581,5 +599,6 @@ export function interpolateLiftSequence(
     slewAngle: set.slewAngle,
     elevation: Math.round(lerp(preSetH, set.elevation, t) * 10) / 10,
     loadYaw: set.loadYaw,
+    boomLength: hasBoomTrack ? Math.round(setB * 10) / 10 : undefined,
   };
 }

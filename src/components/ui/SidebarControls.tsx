@@ -89,6 +89,14 @@ export const SidebarControls: React.FC<SidebarControlsProps> = ({
                   onUpdate({ mainBoomLength: newBoom, jibIndex: resetJib });
                 }}
               >
+                {!sim.crane.isLattice &&
+                  !sim.crane.mainBooms.some(
+                    (b) => Math.abs(b - inputs.mainBoomLength) < 0.05
+                  ) && (
+                    <option value={inputs.mainBoomLength}>
+                      {inputs.mainBoomLength.toFixed(1)} m (無段伸縮)
+                    </option>
+                  )}
                 {sim.crane.mainBooms.map((len) => (
                   <option key={len} value={len}>
                     {len.toFixed(1)} m
@@ -379,6 +387,7 @@ export const SidebarControls: React.FC<SidebarControlsProps> = ({
               </span>
               <div className="chips">
                 {[
+                  { label: '-45° 斜向', val: -45 },
                   { label: '0° 長向', val: 0 },
                   { label: '45° 斜向', val: 45 },
                   { label: '90° 闊向', val: 90 },

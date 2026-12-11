@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { interpolateLiftSequence } from '../../engine/siteAndGroundEngine';
 import { LiftWaypoint, PathAuditSummary, SimulationInputs } from '../../types/crane';
 
@@ -6,6 +6,7 @@ interface LiftSequenceBarProps {
   waypoints: LiftWaypoint[];
   pathAudit: PathAuditSummary;
   inputs: SimulationInputs;
+  isTelescopic: boolean;
   onScrubPose: (patch: Partial<SimulationInputs>) => void;
   onCaptureCurrentToWaypoint: (wpId: 'pick' | 'via' | 'set') => void;
 }
@@ -14,22 +15,28 @@ export const LiftSequenceBar: React.FC<LiftSequenceBarProps> = ({
   waypoints,
   pathAudit,
   inputs,
+  isTelescopic,
   onScrubPose,
   onCaptureCurrentToWaypoint,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const progressRef = useRef(0);
+
+  const buildPatch = (pose: ReturnType<typeof interpolateLiftSequence>): Partial<SimulationInputs> => ({
+    workingRadius: pose.radius,
+    slewAngle: pose.slewAngle,
+    loadElevation: pose.elevation,
+    loadYaw: pose.loadYaw,
+    ...(isTelescopic && pose.boomLength !== undefined ? { mainBoomLength: pose.boomLength } : {}),
+  });
 
   const applyProgress = (p: number) => {
     const clamped = Math.max(0, Math.min(1, p));
+    progressRef.current = clamped;
     setProgress(clamped);
-    const pose = interpolateLiftSequence(waypoints, clamped);
-    onScrubPose({
-      workingRadius: pose.radius,
-      slewAngle: pose.slewAngle,
-      loadElevation: pose.elevation,
-      loadYaw: pose.loadYaw,
-    });
+    const pose = interpolateLiftSequence(waypoints, clamped, inputs.mainBoomLength);
+    onScrubPose(buildPatch(pose));
   };
 
   useEffect(() => {
@@ -40,34 +47,25 @@ export const LiftSequenceBar: React.FC<LiftSequenceBarProps> = ({
     const tick = (now: number) => {
       const dt = (now - lastTime) / 1000;
       lastTime = now;
-      setProgress((prev) => {
-        const next = prev + dt * 0.14;
-        if (next >= 1) {
-          setIsPlaying(false);
-          const endPose = interpolateLiftSequence(waypoints, 1);
-          onScrubPose({
-            workingRadius: endPose.radius,
-            slewAngle: endPose.slewAngle,
-            loadElevation: endPose.elevation,
-            loadYaw: endPose.loadYaw,
-          });
-          return 1;
-        }
-        const pose = interpolateLiftSequence(waypoints, next);
-        onScrubPose({
-          workingRadius: pose.radius,
-          slewAngle: pose.slewAngle,
-          loadElevation: pose.elevation,
-          loadYaw: pose.loadYaw,
-        });
-        return next;
-      });
+      const next = progressRef.current + dt * 0.14;
+      if (next >= 1) {
+        progressRef.current = 1;
+        setProgress(1);
+        setIsPlaying(false);
+        const endPose = interpolateLiftSequence(waypoints, 1, inputs.mainBoomLength);
+        onScrubPose(buildPatch(endPose));
+        return;
+      }
+      progressRef.current = next;
+      setProgress(next);
+      const pose = interpolateLiftSequence(waypoints, next, inputs.mainBoomLength);
+      onScrubPose(buildPatch(pose));
       animId = requestAnimationFrame(tick);
     };
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, [isPlaying, waypoints, onScrubPose]);
+  }, [isPlaying, waypoints, isTelescopic, onScrubPose]);
 
   return (
     <section className="ef-panel stack">
@@ -170,12 +168,15 @@ export const LiftSequenceBar: React.FC<LiftSequenceBarProps> = ({
                 </span>
                 <span className="ef-field">
                   R {wp.radius}m │ {wp.slewAngle}° │ H {wp.elevation}m
+                  {isTelescopic && wp.boomLength !== undefined
+                    ? ` │ L ${wp.boomLength.toFixed(1)}m`
+                    : ''}
                 </span>
               </button>
               <button
                 type="button"
                 className="ef-btn small"
-                title={`將目前位置 (R=${inputs.workingRadius}m, ${inputs.slewAngle}°, H=${inputs.loadElevation}m) 寫入此步驟`}
+                title={`將目前位置 (R=${inputs.workingRadius}m, ${inputs.slewAngle}°, H=${inputs.loadElevation}m${isTelescopic ? `, L=${inputs.mainBoomLength.toFixed(1)}m` : ''}) 寫入此步驟`}
                 onClick={() => onCaptureCurrentToWaypoint(wp.id)}
               >
                 設為當前

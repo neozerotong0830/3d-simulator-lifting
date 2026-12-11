@@ -5,6 +5,7 @@ import {
   LiftWaypoint,
   ObstacleKind,
   SiteObstacle,
+  SimulationInputs,
   SimulationResult,
 } from '../../types/crane';
 
@@ -17,7 +18,12 @@ interface Phase2SiteGroundPanelProps {
   onAddObstacle: (kind: ObstacleKind) => void;
   onUpdateObstacle: (id: string, patch: Partial<SiteObstacle>) => void;
   onDeleteObstacle: (id: string) => void;
-  onApplyPreset: (obstacles: SiteObstacle[], waypoints: LiftWaypoint[]) => void;
+  onApplyPreset: (
+    obstacles: SiteObstacle[],
+    waypoints: LiftWaypoint[],
+    inputsPatch?: Partial<SimulationInputs>,
+    groundWindPatch?: Partial<GroundWindInputs>
+  ) => void;
   onUpdateGroundWind: (patch: Partial<GroundWindInputs>) => void;
 }
 
@@ -57,7 +63,9 @@ export const Phase2SiteGroundPanel: React.FC<Phase2SiteGroundPanelProps> = ({
               onClick={() =>
                 onApplyPreset(
                   structuredClone(preset.obstacles),
-                  structuredClone(preset.waypoints)
+                  structuredClone(preset.waypoints),
+                  preset.inputsPatch ? structuredClone(preset.inputsPatch) : undefined,
+                  preset.groundWindPatch ? structuredClone(preset.groundWindPatch) : undefined
                 )
               }
             >

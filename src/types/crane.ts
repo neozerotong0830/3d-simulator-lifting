@@ -10,6 +10,7 @@ export interface CounterweightConfig {
   weight: number;
   name: string;
   factor: number;
+  chartKey?: string;
 }
 
 export interface HookConfig {
@@ -34,6 +35,7 @@ export interface CraneModel {
   brand: string;
   type: string;
   isLattice: boolean;
+  isCrawler?: boolean;
   maxCap: number;
   pivotOffsetX: number;
   pivotHeightY: number;
@@ -105,6 +107,7 @@ export interface LiftWaypoint {
   slewAngle: number;
   elevation: number;
   loadYaw: number;
+  boomLength?: number;
 }
 
 export interface PathAuditSample {
@@ -113,6 +116,7 @@ export interface PathAuditSample {
   slewAngle: number;
   elevation: number;
   loadYaw: number;
+  boomLength?: number;
   utilizationPct: number;
   boomClearance: number;
   siteClearance: number | null;
